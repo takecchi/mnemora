@@ -43,8 +43,8 @@ npm i @mnemora/postgres @mnemora/core
   `tsc --init` が書き出す既定テンプレートは `skipLibCheck: true` なので、多くの consumer は
   踏まない。回避策は `skipLibCheck: true` を明示すること。
 - **本物の Postgres + pgvector が要る。**擬似物・インメモリでの代替は無い
-  （このリポジトリの CI は [`pgvector/pgvector:pg17`](https://hub.docker.com/r/pgvector/pgvector) の
-  Docker イメージに対して実行している。実物は
+  （このリポジトリの CI は [`pgvector/pgvector:0.8.7-pg17`](https://hub.docker.com/r/pgvector/pgvector) の
+  Docker イメージ（pgvector 0.8.7 に版を固定。1.0 系では CI を回していない）に対して実行している。実物は
   [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) を参照）。
 - 接続先には次の3拡張が要る: **`vector`**（pgvector）・**`btree_gin`**・**`pgcrypto`**。
   `mnemora-postgres-migrate`（後述）の `migrations/0001_init.sql` が

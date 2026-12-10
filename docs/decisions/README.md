@@ -704,5 +704,6 @@ alteroid (github.com/takecchi/alteroid) を根拠として引く箇所は、確�
 | [0707](./0707-recall-decay-gate-default-off.md) | `recall()` の忘却ゲートを既定では掛けない（`includeFullyDecayed` の既定を `true` にする）——ADR 0153 の既定を覆す | 採用 (2026-11) |
 | [0708](./0708-claim-key-known-predicates-default-with-detect-contested.md) | `detectContested: true` のときは、既存の述語を claim key の語彙ヒントに既定で渡す（`knownPredicatesFromStore` の既定を `detectContested` に揃える） | 採用 (2026-11) |
 | [0709](./0709-search-many-concurrency.md) | `PostgresVectorStore` の `searchMany` を、任意の設定でアンカーごとの接続に分けて並べる（`searchManyConcurrency`） | 採用 (2026-12) |
+| [0710](./0710-pin-pgvector-image-in-ci.md) | CI と docker-compose の pgvector イメージを、版を固定したタグ（`0.8.7-pg17`）で引く | 採用 (2026-12) |
 
 <!-- ADR-INDEX:GENERATED:END -->
