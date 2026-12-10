@@ -274,7 +274,7 @@ describe("ci.yml の association-probes ジョブの配線(Issue #291)", () => {
   it("services.postgres が identifier-probes ジョブと同じ値である(認証まわりのずれは postgres-auth-parity 側の関心だが、ここでも直接固定する)", () => {
     const identifierJobBlock = extractJob(workflow, "identifier-probes");
     for (const key of [
-      "image: pgvector/pgvector:pg17",
+      "image: pgvector/pgvector:0.8.7-pg17",
       "POSTGRES_USER: postgres",
       "POSTGRES_PASSWORD: postgres",
       "POSTGRES_DB: mnemora_ci",
