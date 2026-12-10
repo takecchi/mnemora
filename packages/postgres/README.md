@@ -298,6 +298,15 @@ DATABASE_URL=postgresql://user:pass@localhost:5432/mydb npx mnemora-postgres-mig
 > 今は `--analyze-memories` を打たなくても、この理由では遅くならない。投入後に `--analyze-memories` を打つ勧めは、
 > 上の節のとおり（プランの統計一般のため）変わらない。
 
+### 連想枠の検索を、アンカーごとに別の接続で並べる（`searchManyConcurrency`）
+
+`new PostgresVectorStore(client.db, { searchManyConcurrency: 3 })` とすると、`searchMany`（連想枠がアンカーごとの
+ANN 検索を束ねる口）が、クエリを最大3つの塊に分け、塊ごとに別のトランザクションで同時に流す。既定は `1`（1本に束ねる）。
+**返す結果は変わらない。**変わるのは待ち時間と、同時に借りる接続の数（最大でこの値。プールの `max` を超えては分けない）。
+【実測】20,000行・1536次元・アンカー3・k'=96 の手元の Postgres で、`searchMany` 1回の p50 が 37.3 ms → 17.7 ms、
+DB 側の実行時間の合計は 32.2 ms → 34.8 ms。接続を張り直す費用を払わないよう、プールの `min` を同時に借りる数に合わせておくとよい。
+理由・測り方・確かめていないことは [ADR 0709](../../docs/decisions/0709-search-many-concurrency.md)。
+
 ### 専用スキーマを指定する（`--schema` / `--extension-schema`）
 
 共有 DB に他システム（例: Prisma が管理する `public`）が同居していて、mnemora の

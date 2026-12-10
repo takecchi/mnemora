@@ -43,6 +43,10 @@ Release の tag にあるという既存の決定（[ADR 0070](./docs/decisions/
 
 **この節は `v2.0.0` からの差分を対象とする。**⛔ **版は仮である**——破壊的変更が無ければ `2.0.1` になりうる。版を決めるのはオーナーである。起点は `v2.0.0` の tag が指す commit であり（tag の sha の正本は GitHub Release `v2.0.0`）、それより後に `main` へ入った PR がこの節の対象になる。まだ何も棚卸ししていない。⛔ ここに件数を書かないこと（[ADR 0234](./docs/decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。
 
+### Added
+
+- `@mnemora/postgres` の `PostgresVectorStore` に任意の設定 `searchManyConcurrency` を足した。2以上にすると、`searchMany`（連想枠のアンカーごとの検索）をその数までの接続に分けて同時に流す。既定は `1` で、これまでと同じ。返す結果は変わらない（[ADR 0709](./docs/decisions/0709-search-many-concurrency.md)）。
+
 ## [2.0.0] - 2026-11-11
 
 **この節は `v1.3.0` からの差分を対象とする。****版は `2.0.0` である**（オーナーの判断、2026-11-11、対話セッション。既定の挙動を変える変更が4つ入ったため。下の「⭐ この版で既定が変わったもの」）。起点は `v1.3.0` の tag が指す commit であり（tag の sha の正本は GitHub Release `v1.3.0`）、`07a35b80`（PR #2126）までに `main` へ入った PR を数えた。⚠ 日付は Release を作る予定の日である。別の日に出すなら、その日に直すこと。⛔ ここに件数を書かないこと（[ADR 0234](./docs/decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。
