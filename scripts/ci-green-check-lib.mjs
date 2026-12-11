@@ -163,6 +163,51 @@ export function verdict(checkRuns, requiredContexts, mergeableState) {
 }
 
 /**
+ * @typedef {{ kind: "readable", contexts: string[] } | { kind: "absent" } | { kind: "unreadable", warning: string }} ClassicSource
+ *   classic の branch protection。`absent` は `404 Branch not protected`（保護が無いという事実）だけ。
+ * @typedef {{ kind: "readable", contexts: string[] } | { kind: "unreadable", warning: string }} RulesetSource
+ *   ruleset（`rules/branches/<base>`）。required の規則が無いのは `readable` で `contexts: []`。
+ */
+
+/**
+ * classic の branch protection と ruleset の2か所から、下限（required status checks）を決める（ADR 0711）。
+ * GitHub は両方を課すので、読めたものは和集合にする（厳しい側）。
+ *
+ * 🔴 今より緩めない（ADR 0215）。次のときは `null`（= `verdict()` は pending）:
+ * - classic が読めなかった（404 `Branch not protected` 以外の失敗・形の崩れ）。ruleset が読めても、classic にしか
+ *   無い required を取りこぼしうる。この場合は変更前も pending だった。
+ * - classic が無く（absent）、ruleset も読めなかった（どちらからも引けなかった）。
+ *
+ * classic が読めて ruleset が読めないときは、classic だけを下限にする。変更前の振る舞い（ruleset を見ていなかった）と同じで、
+ * 緩めてはいない。
+ *
+ * @param {ClassicSource} classic
+ * @param {RulesetSource} ruleset
+ * @returns {{ contexts: string[] | null, from: string[] }}
+ */
+export function resolveRequiredContexts(classic, ruleset) {
+  if (classic.kind === "unreadable") return { contexts: null, from: [] };
+  if (classic.kind === "absent" && ruleset.kind === "unreadable") {
+    return { contexts: null, from: [] };
+  }
+  /** @type {string[]} */
+  const contexts = [];
+  /** @type {string[]} */
+  const from = [];
+  for (const [label, source] of /** @type {[string, ClassicSource | RulesetSource][]} */ ([
+    ["branch protection", classic],
+    ["ruleset", ruleset],
+  ])) {
+    if (source.kind !== "readable") continue;
+    from.push(label);
+    for (const name of source.contexts) {
+      if (!contexts.includes(name)) contexts.push(name);
+    }
+  }
+  return { contexts, from };
+}
+
+/**
  * ⚠ `stable: true` は「この2回の間に増減が無かった」だけで、「もう増えない」ことの証明ではない。
  *
  * @param {{ name: string }[]} prevCheckRuns

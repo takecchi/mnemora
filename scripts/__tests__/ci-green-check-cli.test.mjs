@@ -92,6 +92,7 @@ function run(args, cfg, { sandbox = null } = {}) {
     for (const f of [
       "ci-green-check.mjs",
       "ci-green-check-lib.mjs",
+      "check-required-status-checks-lib.mjs",
       "generate-adr-index-lib.mjs",
     ]) {
       copyFileSync(
