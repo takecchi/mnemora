@@ -115,6 +115,57 @@ async function withRelaxedOrderScan<T>(
  */
 const SEARCH_MANY_CHUNK_SIZE = 16_384;
 
+/** {@link PostgresVectorStore} を作るときの設定。 */
+export interface PostgresVectorStoreOptions {
+  /**
+   * `searchMany` が、クエリを何本のトランザクションに分けて同時に流してよいかの上限（正の整数）。既定は `1`
+   * （全クエリを1本のトランザクションに束ねる。この設定が無かったときと同じ）。
+   *
+   * 2以上にすると、クエリを連続した塊に分け、塊ごとに別のトランザクション（プールの別の接続）で同時に流す。
+   * 実際に分ける数は、この値・重複を除いたクエリの数・プールの `max`（`db.$client.options.max` が読めるとき）の小さい方。
+   * **返す結果は変わらない**（各クエリの結果は `search()` を単独で呼んだ場合と集合・順序とも一致する、という
+   * `VectorStore.searchMany?` の契約のまま）。変わるのは、同時に借りる接続の数と、待ち時間だけ（ADR 0709）。
+   */
+  searchManyConcurrency?: number;
+}
+
+function resolveSearchManyConcurrency(value: unknown): number {
+  if (value === undefined) {
+    return 1;
+  }
+  if (typeof value !== "number") {
+    throw new TypeError(
+      `PostgresVectorStore: searchManyConcurrency は number でなければならない（受け取った型: ${typeof value}）`,
+    );
+  }
+  if (!Number.isInteger(value) || value < 1) {
+    throw new RangeError(
+      `PostgresVectorStore: searchManyConcurrency は1以上の整数でなければならない（受け取った値: ${String(value)}）`,
+    );
+  }
+  return value;
+}
+
+/** drizzle が生やす `db.$client`（`pg` の `Pool`）の `options.max`。読めなければ `undefined`。 */
+function poolMaxOf(db: Db): number | undefined {
+  const max = (db as { $client?: { options?: { max?: unknown } } }).$client?.options?.max;
+  return typeof max === "number" && Number.isInteger(max) && max > 0 ? max : undefined;
+}
+
+/** `items` を、順序を保ったまま `groups` 個の連続した塊に分ける（塊の大きさの差は高々1）。 */
+function splitContiguous<T>(items: T[], groups: number): T[][] {
+  const out: T[][] = [];
+  const base = Math.floor(items.length / groups);
+  const extra = items.length % groups;
+  let start = 0;
+  for (let g = 0; g < groups; g += 1) {
+    const size = base + (g < extra ? 1 : 0);
+    out.push(items.slice(start, start + size));
+    start += size;
+  }
+  return out;
+}
+
 /**
  * `search()`/`searchMany()` の両方が使う、`m.*`（memories 側）だけの `WHERE` 条件の組み立て（ADR 0362）。
  * **`filter` の翻訳ロジックはこの1箇所だけに置く。**`e.tenant_id` 由来の条件はここに含まない
@@ -413,8 +464,14 @@ function isUndefinedTableError(error: unknown, table: string): boolean {
 export class PostgresVectorStore implements VectorStore {
   private readonly pgvectorCapabilityGate = new PgvectorCapabilityGate();
   private readonly statsPresenceGate = new StatsPresenceGate();
+  private readonly searchManyConcurrency: number;
 
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    options: PostgresVectorStoreOptions = {},
+  ) {
+    this.searchManyConcurrency = resolveSearchManyConcurrency(options.searchManyConcurrency);
+  }
 
   async upsert(
     ctx: Ctx,
@@ -601,11 +658,19 @@ export class PostgresVectorStore implements VectorStore {
     // ADR 0443: `VALUES` は1クエリあたり 2 個のバインドパラメータを使うので、`SEARCH_MANY_CHUNK_SIZE` 件ずつに分けて
     // 同じトランザクションの中で1文ずつ撃つ（PG の上限 65535 に届かないように）。`LATERAL` の各行は独立なので、
     // 分けても集合・順序は変わらない。添字は全体の通し番号のまま送る。
-    const rows = await translateUnregisteredSpace(space, () =>
+    //
+    // ADR 0709: `searchManyConcurrency` が2以上なら、クエリを連続した塊に分け、塊ごとに別のトランザクションで同時に流す。
+    // 1つのクエリは必ず1つの塊にだけ入るので、クエリごとの行の並びは1本で流したときと変わらない。
+    const groupCount = Math.min(
+      this.searchManyConcurrency,
+      poolMaxOf(this.db) ?? Number.POSITIVE_INFINITY,
+      valuesRows.length,
+    );
+    const runGroup = (groupRows: SQL[]) =>
       withRelaxedOrderScan(this.db, this.pgvectorCapabilityGate, async (tx) => {
         const collected: unknown[] = [];
-        for (let start = 0; start < valuesRows.length; start += SEARCH_MANY_CHUNK_SIZE) {
-          const chunk = valuesRows.slice(start, start + SEARCH_MANY_CHUNK_SIZE);
+        for (let start = 0; start < groupRows.length; start += SEARCH_MANY_CHUNK_SIZE) {
+          const chunk = groupRows.slice(start, start + SEARCH_MANY_CHUNK_SIZE);
           const result = await tx.execute(sql`
             SELECT q.query_idx AS query_idx, hit.memory_id AS memory_id, hit.distance AS distance
             FROM (VALUES ${sql.join(chunk, sql`, `)}) AS q(query_idx, qvec)
@@ -621,7 +686,11 @@ export class PostgresVectorStore implements VectorStore {
           collected.push(...result.rows);
         }
         return collected;
-      }),
+      });
+    const rows = await translateUnregisteredSpace(space, async () =>
+      groupCount <= 1
+        ? runGroup(valuesRows)
+        : (await Promise.all(splitContiguous(valuesRows, groupCount).map(runGroup))).flat(),
     );
     for (const row of rows) {
       const r = row as { query_idx: number; memory_id: string; distance: number };

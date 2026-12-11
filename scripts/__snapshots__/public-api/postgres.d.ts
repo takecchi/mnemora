@@ -2452,11 +2452,15 @@ export declare function registerEmbeddingSpace(pool: Pool, space: EmbeddingSpace
 // ===== dist/vector-store.d.ts =====
 import type { Ctx, EmbeddingSpaceId, EraseTenantResult, EraseTenantStoreOptions, MemoryId, VectorEntry, VectorFilter, VectorHit, VectorStore } from "@mnemora/core";
 import type { Db } from "./client.js";
+export interface PostgresVectorStoreOptions {
+    searchManyConcurrency?: number;
+}
 export declare class PostgresVectorStore implements VectorStore {
     private readonly db;
     private readonly pgvectorCapabilityGate;
     private readonly statsPresenceGate;
-    constructor(db: Db);
+    private readonly searchManyConcurrency;
+    constructor(db: Db, options?: PostgresVectorStoreOptions);
     upsert(ctx: Ctx, space: EmbeddingSpaceId, memoryId: MemoryId, vector: number[]): Promise<void>;
     search(ctx: Ctx, space: EmbeddingSpaceId, query: number[], opts: {
         limit: number;
