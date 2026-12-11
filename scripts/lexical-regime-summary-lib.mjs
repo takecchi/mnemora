@@ -84,7 +84,7 @@ export function compareDeclaredEncoding(measured, declaredEncoding) {
       "🔴 これは実装のバグではない。赤くなったのは CI の regime が動いたからである" +
       "——疑うのは実装(mnemora_lexical_normalize 等)ではなく、" +
       "`.github/workflows/ci.yml` の `POSTGRES_INITDB_ARGS`、または " +
-      "service image(pgvector/pgvector:pg17)の既定が変わったことである。 " +
+      "service image(pgvector/pgvector の固定した版。ADR 0710)が変わったことである。 " +
       `宣言値(--expect-encoding)=${declaredEncoding} / ` +
       `実測値(server_encoding)=${measured.serverEncoding}`,
   };
