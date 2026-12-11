@@ -3,7 +3,7 @@
 # ⭐ なぜあるか（Issue #232 / ADR 0130）
 #
 # `.github/workflows/ci.yml` の各ジョブの `services.postgres` は `POSTGRES_PASSWORD` を
-# 設定している。公式 postgres イメージ（`pgvector/pgvector:pg17` はこれを土台にしている）
+# 設定している。公式 postgres イメージ（`pgvector/pgvector:*-pg17` はこれを土台にしている）
 # は、パスワードが設定された時点で host 認証を既定で `scram-sha-256` にする。
 # 一方、手元でパスワード無しの Postgres（`trust` 認証）を使っていると、パスワードに
 # 依存する壊れ方（`CREATE ROLE` へのパスワード付け忘れ、接続文字列がパスワードを
@@ -31,7 +31,7 @@
 # 踏める経路」を新設するだけで、既存の門を書き換えるものではない。
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:0.8.7-pg17
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
