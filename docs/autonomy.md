@@ -207,9 +207,12 @@ check-run は時間とともに増える（Issue #228 観測1）⟹ **一部し�
 「登録されているものは全部 success」は成立してしまう。** 【実測】2026-09-17、直近の `main`
 30本のうち **7本**で、`needs: postgres` を持つ13本目が登録される前に他12本が
 全部 `completed` かつ `success` になっていた（窓の幅はその7本すべてで最大1秒）。
-⟹ `ci-green-check.mjs` は **branch protection の `required_status_checks.contexts` を
-下限として引き**、その集合が**全部登録されていて、全部 `completed` かつ `success`** でなければ
-緑を出さない。**下限が引けなかったときは緑にせず `2`（pending）で止まる**——
+⟹ `ci-green-check.mjs` は **branch protection の `required_status_checks.contexts` と、
+ruleset（`repos/<owner>/<repo>/rules/branches/<base>`）の `required_status_checks` を
+下限として引き**（読めたものの和集合。ADR 0711）、その集合が**全部登録されていて、
+全部 `completed` かつ `success`** でなければ緑を出さない。
+**下限が引けなかったとき（classic が `404 Branch not protected` 以外の理由で読めない、または
+classic が無く ruleset も読めない）は緑にせず `2`（pending）で止まる**——
 「引けなかったから従来どおり」に倒さない（⚠ base branch 自体が決まらない等、`gh` の
 呼び出しそのものが失敗した場合は、従来どおり `3`）。
 
