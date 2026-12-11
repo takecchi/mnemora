@@ -39,9 +39,19 @@ Release の tag にあるという既存の決定（[ADR 0070](./docs/decisions/
 
 ---
 
-## [2.1.0] - 未リリース
+## [2.2.0] - 未リリース
 
-**この節は `v2.0.0` からの差分を対象とする。**⛔ **版は仮である**——破壊的変更が無ければ `2.0.1` になりうる。版を決めるのはオーナーである。起点は `v2.0.0` の tag が指す commit であり（tag の sha の正本は GitHub Release `v2.0.0`）、それより後に `main` へ入った PR がこの節の対象になる。まだ何も棚卸ししていない。⛔ ここに件数を書かないこと（[ADR 0234](./docs/decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。
+**この節は `v2.1.0` からの差分を対象とする。**⛔ **版は仮である**——変更の中身で semver に沿って決め直す。起点は `v2.1.0` の tag が指す commit であり（tag の sha の正本は GitHub Release `v2.1.0`）、それより後に `main` へ入った PR がこの節の対象になる。まだ何も棚卸ししていない。⛔ ここに件数を書かないこと（[ADR 0234](./docs/decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。
+
+## [2.1.0] - 2026-12-11
+
+**この節は `v2.0.0` からの差分を対象とする。****版は `2.1.0` である**（2026-12-11。オーナーがこの回の Release の版の決定を担い手に任せた——マネージャー経由の指示。決めたのは担い手〔Claude Code〕であり、オーナー本人の判断ではない）。理由: 利用者に見える変更は、`@mnemora/postgres` に任意の設定を足した後方互換の機能追加（下の `### Added`）だけで、破壊的変更・既定の変更・migration は無い ⟹ semver の minor。⚠ この節の前の版の前書きは「破壊的変更が無ければ `2.0.1` になりうる」と書いていたが、機能の追加は patch ではないので採らなかった。起点は `v2.0.0` の tag が指す commit（`c65b1aed`。tag の sha の正本は GitHub Release `v2.0.0`）であり、`1fc177f5`（PR #2128）までに `main` へ入った PR を数えた。⚠ 日付は Release を作る予定の日である。別の日に出すなら、その日に直すこと。⛔ ここに件数を書かないこと（[ADR 0234](./docs/decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。
+
+⚠ **2026-12-11 の棚卸し（`v2.0.0`..`1fc177f5`）**: `git log v2.0.0..origin/main` の commit を1本ずつ見た（`scripts/release-candidates.mjs` は、この器では作業ツリーを cwd にできず走らせていない）。
+- **載せたもの**: PR #2128（`searchManyConcurrency`）。
+- **載せなかったもの**: PR #2129（CI と `docker-compose.yml` の pgvector イメージを `0.8.7-pg17` に固定。`packages/postgres/README.md` の CI の記述も直したが、パッケージの振る舞いは変えていない）、PR #2131（`scripts/ci-green-check.mjs` が ruleset を読む。publish 対象の外）。
+- `git diff v2.0.0 1fc177f5 -- packages` で変わったのは `packages/postgres` だけで、migration は増えていない。公開 API の snapshot（`scripts/__snapshots__/public-api/postgres.d.ts`）の差分は、`PostgresVectorStoreOptions` と constructor の任意の第2引数が増えたことだけである。
+- この判断は担い手（Claude Code）の判断であり、オーナーの判断ではない。
 
 ### Added
 
