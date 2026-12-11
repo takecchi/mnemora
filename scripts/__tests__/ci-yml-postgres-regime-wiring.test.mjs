@@ -578,13 +578,14 @@ describe("ci.yml の pgvector ジョブが regime を宣言していること(Is
     /** @type {{ envLines: string[] }[]} */
     const blocks = [];
     for (let i = 0; i < lines.length; i += 1) {
-      if (lines[i] !== "        image: pgvector/pgvector:pg17") {
+      // タグは問わない(版の固定は ci-yml-pgvector-pinned.test.mjs の関心。ADR 0710)。
+      if (!/^ {8}image: pgvector\/pgvector:\S+$/.test(lines[i])) {
         continue;
       }
       const envAt = i + 1;
       if (lines[envAt] !== "        env:") {
         throw new Error(
-          `pgvector/pgvector:pg17 の直後に \`        env:\` が無い(行 ${envAt + 1})。` +
+          `image: pgvector/pgvector の直後に \`        env:\` が無い(行 ${envAt + 1})。` +
             "services ブロックの形が変わった可能性がある。",
         );
       }
@@ -665,10 +666,10 @@ describe("ci.yml の pgvector ジョブが regime を宣言していること(Is
   const serviceBlocks = extractPgvectorServiceEnvBlocks();
   const matrixLegs = extractMatrixLegs();
 
-  it("(a) image: pgvector/pgvector:pg17 の services ブロックが1本以上あり、全部が POSTGRES_INITDB_ARGS を持つ(Issue #224: 絶対本数は問わない)", () => {
+  it("(a) image: pgvector/pgvector の services ブロックが1本以上あり、全部が POSTGRES_INITDB_ARGS を持つ(Issue #224: 絶対本数は問わない)", () => {
     expect(
       serviceBlocks.length,
-      "pgvector/pgvector:pg17 の services ブロックが1本も無い(抽出が壊れたか、pgvector ジョブが全部消えた)。",
+      "pgvector/pgvector の services ブロックが1本も無い(抽出が壊れたか、pgvector ジョブが全部消えた)。",
     ).toBeGreaterThan(0);
     for (const block of serviceBlocks) {
       const env = parseEnvLines(block.envLines);

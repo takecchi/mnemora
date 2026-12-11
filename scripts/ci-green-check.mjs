@@ -6,6 +6,8 @@
  * ⚠ required status checks の下限が守るのは required の集合だけ。required でない check が登録されたかは
  * 保証しない（登録された check は required かどうかに関わらず全部 success を要求する）。
  * 取得できなかったときは `pending` に落とす（「従来どおり」には倒さない）。
+ * 下限は classic の branch protection と ruleset の両方から引き、読めたものの和集合を使う。
+ * classic が読めない（404 Branch not protected 以外の失敗）か、どちらからも引けなければ `pending`（ADR 0711）。
  * ⚠ 手元の緑は CI の緑を予測しない。常に `gh` 経由で CI 自身に聞く。
  * ⚠ ADR 索引の鮮度の確認は診断のヒントであり、CI 自身の判定を置き換えない。
  */
@@ -16,8 +18,13 @@ import { fileURLToPath } from "node:url";
 import {
   compareCheckRunNameSets,
   formatMatchHeadCommitHint,
+  resolveRequiredContexts,
   verdict,
 } from "./ci-green-check-lib.mjs";
+import {
+  contextsFromBranchRules,
+  isClassicProtectionAbsent,
+} from "./check-required-status-checks-lib.mjs";
 import {
   buildAdrEntries,
   buildIndexTable,
@@ -101,21 +108,25 @@ function resolveBase(repo, args, prMeta) {
 /**
  * ⛔ `gh api` の出力を `-q` で欄だけ絞らない。「`required_status_checks` 自体が無い」と「contexts が空配列」の
  * 区別がつかなくなる。生 JSON を取り、`required_status_checks?.contexts` の形を見る。
- * 🔴 `contexts: null`（取得できなかった）を「従来どおり判定する」に倒さない。`verdict()` に `null` を渡せば `pending` になる。
+ * 🔴 読めなかったこと（`unreadable`）を「従来どおり判定する」に倒さない。`resolveRequiredContexts()` が `null` を返し、
+ * `verdict()` は `pending` になる。
+ * `absent` は `404 Branch not protected`（classic の保護が無いという事実）だけ。ほかの 404・403 等は `unreadable`
+ * （`isClassicProtectionAbsent`、ADR 0279 と同じ切り分け）。
  *
- * @returns {{ contexts: string[] | null, warning: string | null }}
+ * @returns {import("./ci-green-check-lib.mjs").ClassicSource}
  */
-function fetchRequiredStatusChecks(repo, base) {
+function fetchClassicRequiredStatusChecks(repo, base) {
   const apiPath = `repos/${repo}/branches/${base}/protection`;
   let out;
   try {
     out = run("gh", ["api", apiPath]);
   } catch (err) {
+    if (isClassicProtectionAbsent(String(err.stderr ?? ""))) return { kind: "absent" };
     return {
-      contexts: null,
+      kind: "unreadable",
       warning:
-        `branch protection を取得できなかった（${apiPath}）——required status checks の` +
-        `下限を判定できないため、判定は pending に落とす。gh のエラー: ${String(err.message ?? err)}`,
+        `branch protection を取得できなかった（${apiPath}）。` +
+        `gh のエラー: ${String(err.message ?? err)}`,
     };
   }
   let parsed;
@@ -123,21 +134,59 @@ function fetchRequiredStatusChecks(repo, base) {
     parsed = JSON.parse(out);
   } catch (err) {
     return {
-      contexts: null,
+      kind: "unreadable",
       warning: `branch protection の応答が JSON として読めなかった（${apiPath}）: ${String(err.message ?? err)}`,
     };
   }
   const contexts = parsed?.required_status_checks?.contexts;
   if (!Array.isArray(contexts)) {
     return {
-      contexts: null,
+      kind: "unreadable",
       warning:
         `branch protection の required_status_checks.contexts が配列でない（${apiPath}）` +
         `——required_status_checks 自体が未設定の可能性がある。実際の値: ` +
         `${JSON.stringify(parsed?.required_status_checks ?? null)}`,
     };
   }
-  return { contexts, warning: null };
+  return { kind: "readable", contexts };
+}
+
+/**
+ * ruleset 側の下限（ADR 0711）。規則の解釈は `check-required-status-checks-lib.mjs` の
+ * `contextsFromBranchRules` をそのまま使う（同じ応答を2通りに読まない）。規則が1ページを超えても取りこぼさないよう、
+ * `--paginate --slurp` で全ページを1つの配列にする。
+ *
+ * @returns {import("./ci-green-check-lib.mjs").RulesetSource}
+ */
+function fetchRulesetRequiredStatusChecks(repo, base) {
+  const apiPath = `repos/${repo}/rules/branches/${base}`;
+  let out;
+  try {
+    out = run("gh", ["api", "--paginate", "--slurp", apiPath]);
+  } catch (err) {
+    return {
+      kind: "unreadable",
+      warning: `ruleset を取得できなかった（${apiPath}）。gh のエラー: ${String(err.message ?? err)}`,
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(out);
+  } catch (err) {
+    return {
+      kind: "unreadable",
+      warning: `ruleset の応答が JSON として読めなかった（${apiPath}）: ${String(err.message ?? err)}`,
+    };
+  }
+  const rules = Array.isArray(parsed) && parsed.every(Array.isArray) ? parsed.flat() : parsed;
+  const contexts = contextsFromBranchRules(rules);
+  if (contexts === null) {
+    return {
+      kind: "unreadable",
+      warning: `ruleset の応答が規則の配列でない、または required_status_checks の形が違う（${apiPath}）`,
+    };
+  }
+  return { kind: "readable", contexts };
 }
 
 function fetchCheckRuns(repo, sha) {
@@ -259,19 +308,30 @@ function main() {
     process.exit(3);
     return;
   }
-  const { contexts: requiredContexts, warning: requiredContextsWarning } =
-    fetchRequiredStatusChecks(repo, base);
-  if (requiredContextsWarning) {
-    console.error(`⚠ ${requiredContextsWarning}`);
+  const classic = fetchClassicRequiredStatusChecks(repo, base);
+  const ruleset = fetchRulesetRequiredStatusChecks(repo, base);
+  const { contexts: requiredContexts, from: requiredFrom } = resolveRequiredContexts(
+    classic,
+    ruleset,
+  );
+  if (classic.kind === "absent") {
+    console.log(`ℹ ${base} に classic の branch protection は無い（404 Branch not protected）。`);
   }
   if (requiredContexts) {
+    if (ruleset.kind === "unreadable") {
+      // classic が読めていれば、ruleset を見ていなかった変更前と同じ下限で判定する（緩めてはいない）。
+      console.error(`ℹ ruleset は読めなかった（classic の下限だけで判定する）: ${ruleset.warning}`);
+    }
     console.log(
-      `required status checks（下限。${base} の branch protection）: ${requiredContexts.length}件 — ` +
-        `${requiredContexts.join(", ")}`,
+      `required status checks（下限。${base} の ${requiredFrom.join(" + ")}）: ` +
+        `${requiredContexts.length}件 — ${requiredContexts.join(", ")}`,
     );
   } else {
+    for (const source of [classic, ruleset]) {
+      if (source.kind === "unreadable") console.error(`⚠ ${source.warning}`);
+    }
     console.log(
-      `required status checks（下限。${base} の branch protection）: 取得できなかった` +
+      `required status checks（下限。${base} の branch protection / ruleset）: 取得できなかった` +
         "——上の警告を参照。下限が無いので判定は pending に落ちる。",
     );
   }

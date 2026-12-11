@@ -229,13 +229,15 @@ describe("ci-green-check.mjs（偽の gh で CLI 全体を走らせる。ADR 021
     expect(checkRunsCall).toContain("--paginate");
   });
 
-  it("C1・C2・C3・C3b: branch protection が引けなければ（404）、check が全部 success でも緑にせず exit 2、警告を stderr に出す", () => {
+  it("C1・C2・C3・C3b: branch protection が無く（404 Branch not protected）ruleset も引けなければ、check が全部 success でも緑にせず exit 2、警告を stderr に出す（ADR 0711 で ruleset も読むようになった）", () => {
+    // この偽の gh は ruleset（rules/branches）の呼び出しに exit 99 を返す ⟹ どちらからも下限が引けない。
     const result = runCli(base({ protectionFails: true }), ["--sha", SHA1]);
     expect(result.status).toBe(2);
     expect(result.stdout).toContain("status=pending");
     expect(result.stdout).toContain("必須チェックの集合を取得できていない");
     expect(result.stdout).toContain("取得できなかった");
-    expect(result.stderr).toContain("branch protection を取得できなかった");
+    expect(result.stdout).toContain("classic の branch protection は無い");
+    expect(result.stderr).toContain("ruleset を取得できなかった");
     expect(result.stdout).not.toContain("status=green");
   });
 
