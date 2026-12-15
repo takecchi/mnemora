@@ -2067,8 +2067,16 @@ export class InMemoryMemoryStore implements MemoryStore {
       }
     }
 
-    const storedEvent = buildStoredMemoryEvent(ctx, { ...event, at });
+    const storedEvent = buildStoredMemoryEvent(ctx, { ...event, at, digestSnapshot: null });
     this.events.push(storedEvent);
+    // 監査イベントの行は残し、この Memory の `digestSnapshot` だけを `null` にする（ADR 0712）。
+    // 別メソッドに切り出さない: private メンバも公開の .d.ts に現れ、公開 API の snapshot が変わる。
+    for (let i = 0; i < this.events.length; i += 1) {
+      const e = this.events[i]!;
+      if (e.tenantId !== ctx.tenantId || e.memoryId === null || normId(e.memoryId) !== id) continue;
+      if ((e.digestSnapshot ?? null) === null) continue;
+      this.events[i] = { ...e, digestSnapshot: null };
+    }
     return snapshot({ memory, event: storedEvent });
   }
 

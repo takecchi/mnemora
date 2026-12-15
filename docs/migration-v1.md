@@ -3459,7 +3459,24 @@ on に変わる（[ADR 0337](./decisions/0337-recall-association-default-on.md)�
 
 ## 🔴 破壊的変更（v2.1.0 → 次の版）—— **未リリース**
 
-この節は、`v2.1.0`（tag の sha の正本は GitHub Release `v2.1.0`）より後に `main` へ入った変更を数える。まだ項目は無い。⛔ ここに件数を書かないこと（[ADR 0234](./decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。番号は、上の節の最後の番号の続きから振る。
+この節は、`v2.1.0`（tag の sha の正本は GitHub Release `v2.1.0`）より後に `main` へ入った変更を数える。⛔ ここに件数を書かないこと（[ADR 0234](./decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。番号は、上の節の最後の番号の続きから振る。
+
+### 88. `purge()` が、その記憶の監査ログの要旨の写し（`memory_events.digest_snapshot`）も消すようになった（`@mnemora/core`・`@mnemora/postgres`・`@mnemora/testkit`）
+
+[ADR 0712](./decisions/0712-purge-erases-audit-digest-snapshot.md)。依頼者の決定（オーナー本人かは確かめていない）。
+
+**何が変わったか**: 中身は [CHANGELOG.md](../CHANGELOG.md) の `[2.2.0]` 節 `### Breaking` の同じ項目を見ること。**ここには複製しない。**型・シグネチャは変わらない。
+
+**なぜ破壊的と数えるか**: purge の後に監査ログの `digestSnapshot` を読んでいた呼び出し側は `null` を読むようになる。conformance suite に約束を足した（足した約束は外せない。ADR 0546 の作法）。
+
+**誰が影響を受けるか**:
+
+- purge した記憶の監査イベントから digest を読んで「何を消したか」を表示・集計していた呼び出し側。
+- `MemoryStore.purgeMemory?` を自前で実装している adapter。`describeMemoryStoreConformance` の `supportsPurgeMemory: true` の枝で、新しい2本（「その記憶の監査イベントの digestSnapshot をすべて消し、行は残す」「他の記憶の監査イベントの digestSnapshot を消さない」）と、期待が変わった1本（`purged` イベントの `digestSnapshot` が `null`）が赤になりうる。
+
+**どう直すか**: 自前の `purgeMemory` は、CAS が通った同じ書き込みの中で、積む `purged` イベントの `digestSnapshot` を `null` にし、`ctx` のテナントの同じ `memoryId` の既存のイベントの `digestSnapshot` を `null` にする。行と `meta` は消さない・書き換えない。
+
+**DB マイグレーション**: 要らない。⚠ この版より前に purge した記憶の写しは残る（遡って消す処理は無い）。
 
 ## 🟡 v2.1.0 → 次の版で、挙動が変わるが手順は要らないもの —— **未リリース**
 

@@ -2351,7 +2351,7 @@ export class FakeMemoryStore implements MemoryStore {
     // イベントを先に組み立てる（検査もここで走る）。書けないイベントなら、状態を書き換える前に投げる。
     // `purgedAt` と `memory_events.at` は同じ値（`event.at`、省略時は壁時計を1回だけ読んだ値）。2回読むと別の値になる。
     const at = event.at ?? new Date();
-    const storedEvent = this.buildOwnedEvent(ctx, { ...event, at }, [id]);
+    const storedEvent = this.buildOwnedEvent(ctx, { ...event, at, digestSnapshot: null }, [id]);
     // 墓石の `content`・`digest` は `text` 列へ書く値。孤立サロゲートは U+FFFD に置き換えて保存する。
     memory.content = wf(tombstone.content);
     memory.digest = wf(tombstone.digest);
@@ -2394,6 +2394,14 @@ export class FakeMemoryStore implements MemoryStore {
     }
 
     this.backing.events.push(storedEvent);
+    // 監査イベントの行は残し、この Memory の `digestSnapshot` だけを消す（ADR 0712）。
+    const events = this.backing.events;
+    for (let i = 0; i < events.length; i += 1) {
+      const e = events[i]!;
+      if (e.tenantId !== ctx.tenantId || e.memoryId === null || normId(e.memoryId) !== id) continue;
+      if ((e.digestSnapshot ?? null) === null) continue;
+      events[i] = { ...e, digestSnapshot: null };
+    }
     return { memory: fakeSnapshot(memory), event: fakeSnapshot(storedEvent) }; // ADR 0578
   }
 

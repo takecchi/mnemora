@@ -1950,7 +1950,8 @@ export interface Runtime {
    * 「安全に再試行できる」という `failed`/`not_attempted` の意味を裏切るため）。競合（{@link MemoryPurgeConflictError}）は**1回だけ**再読して分類し（`dryRun` では到達しない）、再試行しない。
    * 競合以外の例外は `failed` を積んで打ち切り、残りを `not_attempted` で返す。例外は外へ投げない（再読・ループ前の読みの失敗を含む）。
    *
-   * イベントの `kind` は `"purged"`。`digestSnapshot` は上書き**前**の digest で、`content` は運ばない。`opts.reason` は `meta.reason` に入り、省略すると `meta` に `reason` キー自体を持たない。
+   * イベントの `kind` は `"purged"`。`digestSnapshot` は `null`（要旨の写しも残さない）で、`content` も運ばない。`purgeMemory` は、この Memory の既存の監査イベントの
+   * `digestSnapshot` も `null` にする（行は残す。[ADR 0712](../../../docs/decisions/0712-purge-erases-audit-digest-snapshot.md)）。`opts.reason` は `meta.reason` に入り、省略すると `meta` に `reason` キー自体を持たない。
    * `tick()`/`observe()` からは呼ばれない（`TICK_SUPPORTED_JOB_KINDS` に `purge` 相当は無く、`observe()` の入力分岐にも混ぜていない）。`status` を動かさないので、purge された Memory は常に `forgotten` のままで、
    * 一度も「スコープ内」に入らず（`docs/recall.md` §2 段0・§5）、`ScopeAggregate` の群カウントに触れない（ADR 0124）。
    *
@@ -4532,7 +4533,8 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
             kind: "purged",
             at: clock.now(),
             actor,
-            digestSnapshot: current.digest,
+            // purge は要旨の写しも消す（ADR 0712）。`purgeMemory` を自前で持つ adapter が渡された値をそのまま書いても、ここで残らないようにする。
+            digestSnapshot: null,
             meta: opts?.reason === undefined ? {} : { reason: opts.reason },
           },
         );

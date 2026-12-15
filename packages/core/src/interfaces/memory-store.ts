@@ -1249,12 +1249,12 @@ export interface MemoryStore {
    *
    * 🔴 **この呼び出しの後も残るもの**（ADR 0375「(b) 残る」表、docs/memory-model.md §9）: `recalls.query`
    * （`consolidate`/`reflect` が種の digest を `text` にして撃った recall の分を含む）、`contentHash`、元の Observation の `payload`、
-   * `memory_events.digestSnapshot`（監査ログ）、`provenance.speaker`、`recall_usages`・完了した outbox の行、
+   * `provenance.speaker`、`recall_usages`・完了した outbox の行、
    * **今の `embeddingProvider.space` 以外の embedding**（決定5）。
    * このうち次の2つは、残ることを約束として決めた（[ADR 0698](../../../../docs/decisions/0698-owner-decisions-purge-scope-retention-tick-limit-rule-name.md)）:
    * - `recalls.query`（問いの本文）は purge の約束に含めない。この呼び出しは書き換えない。
    * - claim key の検出が積んだ監査イベント（`memory_events.meta.note` の JSON 文字列。その JSON の `kind` が `claim_key_conflict`・`claim_key_conflict_group`・
-   *   `claim_key_conflict_unresolved`）の `claimKey`（主語と述語）は残る。監査ログの行は書き換えない（`digestSnapshot` と同じ）。
+   *   `claim_key_conflict_unresolved`）の `claimKey`（主語と述語）は残る。`meta` は書き換えない。
    *
    * ⚠ **purge と同時に走る recall の目次帯は、約束の外である。**この呼び出しが伏せるのは、呼んだ時点で記録済みの `recalls` の目次帯だけで、
    * recall の途中で purge が終わり、その recall の記録が後から INSERT されると、その行の目次帯には purge 前の digest が残りうる。
@@ -1276,9 +1276,13 @@ export interface MemoryStore {
    * - 条件を満たす場合、`content`/`digest` を `tombstone.content`/`tombstone.digest` へ上書きし、`purgedAt` に書き込み時刻を設定し、
    *   同一トランザクションで `event`（`kind: 'purged'`）を追記する。**片方だけ起きることはない。**
    * - `status`/`contentHash`/`digestSource` は変更しない。**`status` は `'forgotten'` のままである。**
-   * - `event.digestSnapshot` は呼び出し側が上書き**前**の digest を渡すこと（このメソッド自身は snapshot を作らない）。
-   *   **purge の後、`memories` の行には元の `content`・`digest`・`tags`・`attributes`・`claimKey` は残らない。**
-   *   元の digest は、監査ログのほかに `recalls.query` の分と Observation の `payload` にも残る。
+   * - 🔴 **監査ログの要旨の写しも消す**（[ADR 0712](../../../../docs/decisions/0712-purge-erases-audit-digest-snapshot.md)）。積む `event` の
+   *   `digestSnapshot` は、渡された値によらず `null` で保存する。同じ書き込みとして、このテナントのこの Memory の既存の監査イベントの
+   *   `digestSnapshot` をすべて `null` にする。**監査イベントの行そのもの（`kind`・`at`・`seq`・`actor`・`meta`）は消さず、書き換えもしない。**
+   *   他の Memory の監査イベントには触れない。CAS が弾かれれば、これも一切起きない。
+   * - **purge の後、`memories` の行と監査ログには元の `content`・`digest`・`tags`・`attributes`・`claimKey` は残らない。**
+   *   元の digest は `recalls.query` の分と Observation の `payload` には残る。⚠ この約束より前の版で purge した記憶の監査ログに
+   *   残った写しは、この呼び出しも `scrubPurged` も消さない（遡って消す口は作らない、と決めた。ADR 0712）。
    */
   purgeMemory?(
     ctx: Ctx,

@@ -2696,8 +2696,11 @@ export class PostgresMemoryStore implements MemoryStore {
    * `content`/`digest`/`purged_at` に加えて、`tags`・`attributes`・`claim_key_subject`/`claim_key_predicate` もこの UPDATE で空にする
    * （「その記憶の本文から直接たどれる派生物」を一緒に消す。CAS が弾かれれば、これらも一切書かない。ADR 0375）。
    *
+   * 積む `purged` イベントの `digest_snapshot` は、`event.digestSnapshot` に何が入っていても `NULL` で書く。続けて同じトランザクションで、
+   * このテナントのこの Memory の既存の `memory_events` の行の `digest_snapshot` を `NULL` にする（行は消さない。ADR 0712）。
+   *
    * CAS が通った後、同じトランザクションで2つの派生的な書き込みを追加する（ADR 0375）:
-   * 1. `memory_labels` からこの Memory の行を削除し、`status = 'proposed'` のまま残る `labels.proposed_count` を、外した本数だけ減らす
+   * 1.`memory_labels` からこの Memory の行を削除し、`status = 'proposed'` のまま残る `labels.proposed_count` を、外した本数だけ減らす
    *    （`GREATEST(…, 0)` で床を敷く。`upsertProposedLabels` の increment と対称で、`proposed_count` が近似値である点も同じ）。
    * 2. このテナントの `recalls.index_band` の `digestBand` に、この `memoryId` を持つエントリがあれば `digest` をトゥームストーンへ書き換える
    *    （`truncated` は落とす）。`recalls.query` は `memoryId` で特定できないので触らない。
@@ -2768,13 +2771,21 @@ export class PostgresMemoryStore implements MemoryStore {
           ${event.kind},
           ${toPgTimestamp(at)},
           ${JSON.stringify(event.actor)}::jsonb,
-          ${event.digestSnapshot ?? null},
+          NULL,
           ${event.sizeBeforeBytes ?? null},
           ${JSON.stringify(event.meta)}::jsonb
         )
         RETURNING *
       `);
       const storedEvent = rowToMemoryEvent(eventResult.rows[0] as unknown as MemoryEventRow);
+
+      // 監査ログの行（いつ何が起きたか）は残し、要旨の写しだけを消す（ADR 0712）。
+      await tx.execute(sql`
+        UPDATE memory_events
+        SET digest_snapshot = NULL
+        WHERE tenant_id = ${ctx.tenantId} AND memory_id = ${id}
+          AND digest_snapshot IS NOT NULL
+      `);
 
       // 減らす前に、このメモリのラベルの行を名前順に `FOR UPDATE` で取る（ADR 0511）。下の `UPDATE … FROM counted` の更新順は
       // 計画次第で、作成の名前順とずれて 40P01 になりうる。

@@ -8171,8 +8171,166 @@ export function describeMemoryStoreConformance(options: MemoryStoreConformanceOp
           afterStatus: "forgotten",
           afterPurgedAt: true,
           eventKind: "purged",
-          eventDigestSnapshot: "元の要旨",
+          eventDigestSnapshot: null,
           eventKinds: ["purged"],
+        });
+      });
+
+      // ADR 0712: purge は、その記憶の監査イベントに残った要旨の写し（digestSnapshot）も消す。行（いつ何が起きたか）は残す。
+      // 呼び出し側が event.digestSnapshot に元の digest を渡しても、保存されるのは null である。
+      it("purgeMemory は、その記憶の監査イベントの digestSnapshot をすべて消し、行は残す（ADR 0712）", async () => {
+        const store = await createStore();
+        const ctx: Ctx = { tenantId: "tenant-1" };
+        const memory = await store.createMemory(
+          ctx,
+          buildNewMemoryFixture({
+            tenantId: "tenant-1",
+            contentHash: "purge-erases-digest-snapshot",
+            content: "消す本文",
+            digest: "消す要旨",
+          }),
+        );
+        await store.updateStatusWithEvent(
+          ctx,
+          memory.id,
+          "forgotten",
+          { expectedStatus: "active" },
+          {
+            tenantId: "tenant-1",
+            memoryId: memory.id,
+            kind: "forgotten",
+            actor: { type: "system" },
+            digestSnapshot: memory.digest,
+            meta: { reason: "利用者が消した" },
+          },
+        );
+        expect(
+          (await listEventsForMemory(ctx, memory.id)).map((e) => e.digestSnapshot ?? null),
+        ).toEqual(["消す要旨"]);
+
+        const { event } = await store.purgeMemory!(
+          ctx,
+          memory.id,
+          { content: "[purged]", digest: "[purged]" },
+          {
+            tenantId: "tenant-1",
+            memoryId: memory.id,
+            kind: "purged",
+            actor: { type: "system" },
+            digestSnapshot: memory.digest,
+            meta: {},
+          },
+        );
+
+        const events = await listEventsForMemory(ctx, memory.id);
+        expect({
+          returnedDigestSnapshot: event.digestSnapshot ?? null,
+          rows: events.map((e) => ({
+            kind: e.kind,
+            digestSnapshot: e.digestSnapshot ?? null,
+            meta: e.meta,
+          })),
+          leaks: JSON.stringify(events).includes("消す要旨"),
+        }).toEqual({
+          returnedDigestSnapshot: null,
+          rows: [
+            { kind: "forgotten", digestSnapshot: null, meta: { reason: "利用者が消した" } },
+            { kind: "purged", digestSnapshot: null, meta: {} },
+          ],
+          leaks: false,
+        });
+      });
+
+      // ADR 0712 の対照: 消すのは purge した記憶の分だけ。同じテナントの別の記憶（forget しただけの記憶を含む）と、
+      // 別のテナントの記憶の監査イベントは、行も digestSnapshot もそのまま残る。
+      it("purgeMemory は、他の記憶の監査イベントの digestSnapshot を消さない（ADR 0712）", async () => {
+        const store = await createStore();
+        const ctx: Ctx = { tenantId: "tenant-1" };
+        const otherCtx: Ctx = { tenantId: "tenant-2" };
+        const forgetWithEvent = async (c: Ctx, contentHash: string, digest: string) => {
+          const m = await store.createMemory(
+            c,
+            buildNewMemoryFixture({ tenantId: c.tenantId, contentHash, digest }),
+          );
+          await store.updateStatusWithEvent(
+            c,
+            m.id,
+            "forgotten",
+            { expectedStatus: "active" },
+            {
+              tenantId: c.tenantId,
+              memoryId: m.id,
+              kind: "forgotten",
+              actor: { type: "system" },
+              digestSnapshot: m.digest,
+              meta: {},
+            },
+          );
+          return m;
+        };
+        const target = await forgetWithEvent(ctx, "purge-collateral-target", "消す要旨");
+        const forgottenOnly = await forgetWithEvent(
+          ctx,
+          "purge-collateral-forgotten",
+          "忘れただけの要旨",
+        );
+        const otherTenant = await forgetWithEvent(
+          otherCtx,
+          "purge-collateral-other",
+          "別テナントの要旨",
+        );
+        const active = await store.createMemory(
+          ctx,
+          buildNewMemoryFixture({
+            tenantId: "tenant-1",
+            contentHash: "purge-collateral-active",
+            digest: "生きている要旨",
+          }),
+        );
+        await store.updateStatusWithEvent(
+          ctx,
+          active.id,
+          "archived",
+          { expectedStatus: "active" },
+          {
+            tenantId: "tenant-1",
+            memoryId: active.id,
+            kind: "archived",
+            actor: { type: "system" },
+            digestSnapshot: active.digest,
+            meta: {},
+          },
+        );
+
+        await store.purgeMemory!(
+          ctx,
+          target.id,
+          { content: "[purged]", digest: "[purged]" },
+          {
+            tenantId: "tenant-1",
+            memoryId: target.id,
+            kind: "purged",
+            actor: { type: "system" },
+            digestSnapshot: target.digest,
+            meta: {},
+          },
+        );
+
+        const snapshots = async (c: Ctx, id: MemoryId) =>
+          (await listEventsForMemory(c, id)).map((e) => [e.kind, e.digestSnapshot ?? null]);
+        expect({
+          target: await snapshots(ctx, target.id),
+          forgottenOnly: await snapshots(ctx, forgottenOnly.id),
+          active: await snapshots(ctx, active.id),
+          otherTenant: await snapshots(otherCtx, otherTenant.id),
+        }).toEqual({
+          target: [
+            ["forgotten", null],
+            ["purged", null],
+          ],
+          forgottenOnly: [["forgotten", "忘れただけの要旨"]],
+          active: [["archived", "生きている要旨"]],
+          otherTenant: [["forgotten", "別テナントの要旨"]],
         });
       });
 

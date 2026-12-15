@@ -279,7 +279,7 @@ describe("runtime.purge — reason / actor / digestSnapshot", () => {
     expect(defaultActorEvent?.actor).toEqual({ type: "system" });
   });
 
-  it("digestSnapshot は上書き前の digest であり、content は運ばない。purge 後の Memory の行には元の digest は残らない（元の digest が残るのは監査ログだけではない。MemoryStore.purgeMemory の TSDoc）", async () => {
+  it("purged イベントは digestSnapshot も content も運ばない。purge 後の Memory の行にも元の digest は残らない（ADR 0712）", async () => {
     const { runtime, stores } = buildRuntime();
     const memory = await stores.memoryStore.createMemory(
       ctx,
@@ -289,11 +289,81 @@ describe("runtime.purge — reason / actor / digestSnapshot", () => {
     await runtime.purge(ctx, { memoryId: memory.id });
 
     const [event] = purgedEvents(stores, memory.id);
-    expect(event?.digestSnapshot).toBe("要旨だけ");
+    expect(event?.digestSnapshot ?? null).toBeNull();
     expect(JSON.stringify(event)).not.toContain("秘密の本文");
+    expect(JSON.stringify(event)).not.toContain("要旨だけ");
 
     const stored = await stores.memoryStore.get(ctx, memory.id);
     expect(stored?.digest).toBe("[purged]"); // 上書き後は store 側にも元の digest は残らない
+  });
+});
+
+describe("runtime.purge — 監査ログの要旨の写しも消す（ADR 0712）", () => {
+  function snapshotsOf(stores: ReturnType<typeof createFakeRuntimeStores>, memoryId: MemoryId) {
+    return stores.eventStore.events
+      .filter((e) => e.memoryId === memoryId)
+      .map((e) => [e.kind, e.digestSnapshot ?? null]);
+  }
+
+  it.each([
+    ["{ memoryId }", (ids: MemoryId[]) => ({ memoryId: ids[0]! })],
+    ["{ memoryIds }（複数）", (ids: MemoryId[]) => ({ memoryIds: ids })],
+  ] as const)(
+    "forget → purge（target が %s）の後、消した記憶の監査イベントは行が残り、digestSnapshot は null",
+    async (_label, toTarget) => {
+      const { runtime, stores } = buildRuntime();
+      const a = await stores.memoryStore.createMemory(ctx, newMemory({ digest: "消す要旨A" }));
+      const b = await stores.memoryStore.createMemory(ctx, newMemory({ digest: "消す要旨B" }));
+      const target = toTarget([a.id, b.id]);
+      const ids = "memoryId" in target ? [target.memoryId] : target.memoryIds;
+
+      await runtime.forget(ctx, target, { reason: "利用者が消した" });
+      for (const id of ids) {
+        expect(snapshotsOf(stores, id)[0]?.[1]).toMatch(/^消す要旨/);
+      }
+      await runtime.purge(ctx, target);
+
+      for (const id of ids) {
+        expect(snapshotsOf(stores, id)).toEqual([
+          ["forgotten", null],
+          ["purged", null],
+        ]);
+      }
+      expect(
+        JSON.stringify(stores.eventStore.events.filter((e) => ids.includes(e.memoryId!))),
+      ).not.toMatch(/消す要旨/);
+    },
+  );
+
+  it("消していない記憶（同じテナントの残す記憶・forget しただけの記憶・別テナントの記憶）の digestSnapshot は残る", async () => {
+    const { runtime, stores } = buildRuntime();
+    const otherCtx: Ctx = { tenantId: "tenant-2" };
+    const target = await stores.memoryStore.createMemory(ctx, newMemory({ digest: "消す要旨" }));
+    const forgottenOnly = await stores.memoryStore.createMemory(
+      ctx,
+      newMemory({ digest: "忘れただけの要旨" }),
+    );
+    const otherTenant = await stores.memoryStore.createMemory(
+      otherCtx,
+      newMemory({ tenantId: "tenant-2", digest: "別テナントの要旨" }),
+    );
+
+    await runtime.forget(ctx, { memoryIds: [target.id, forgottenOnly.id] });
+    await runtime.forget(otherCtx, { memoryId: otherTenant.id });
+    await runtime.purge(ctx, { memoryId: target.id });
+
+    expect({
+      target: snapshotsOf(stores, target.id),
+      forgottenOnly: snapshotsOf(stores, forgottenOnly.id),
+      otherTenant: snapshotsOf(stores, otherTenant.id),
+    }).toEqual({
+      target: [
+        ["forgotten", null],
+        ["purged", null],
+      ],
+      forgottenOnly: [["forgotten", "忘れただけの要旨"]],
+      otherTenant: [["forgotten", "別テナントの要旨"]],
+    });
   });
 });
 

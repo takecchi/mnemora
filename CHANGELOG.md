@@ -43,6 +43,12 @@ Release の tag にあるという既存の決定（[ADR 0070](./docs/decisions/
 
 **この節は `v2.1.0` からの差分を対象とする。**⛔ **版は仮である**——変更の中身で semver に沿って決め直す。起点は `v2.1.0` の tag が指す commit であり（tag の sha の正本は GitHub Release `v2.1.0`）、それより後に `main` へ入った PR がこの節の対象になる。まだ何も棚卸ししていない。⛔ ここに件数を書かないこと（[ADR 0234](./docs/decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。
 
+### Breaking
+
+- **`purge()` が、その記憶の監査ログの要旨の写し（`memory_events.digest_snapshot`）も消すようになった。監査ログの行は残す**（[ADR 0712](./docs/decisions/0712-purge-erases-audit-digest-snapshot.md)。依頼者の決定）。`MemoryStore.purgeMemory?` は、積む `purged` イベントの `digestSnapshot` を渡された値によらず `null` で保存し、同じ書き込みの中でその記憶の既存の監査イベントの `digestSnapshot` をすべて `null` にする。`Runtime.purge` は `purged` イベントに `digestSnapshot: null` を渡す。型は変わらない。**この版より前に purge した記憶の写しは消さない**（遡る migration は無い）。
+  - **破壊的と数える理由**: purge の後に監査ログから digest を読んでいた呼び出し側は、`null` を読むようになる。`describeMemoryStoreConformance` の `supportsPurgeMemory` の枝に `it` が2本増え、既存の1本の期待が変わった（自前の `purgeMemory` は新しく赤になりうる）。
+  - **移行の手順**は [docs/migration-v1.md](./docs/migration-v1.md) の項目88。DB マイグレーションは無い。
+
 ## [2.1.0] - 2026-12-11
 
 **この節は `v2.0.0` からの差分を対象とする。****版は `2.1.0` である**（2026-12-11。オーナーがこの回の Release の版の決定を担い手に任せた——マネージャー経由の指示。決めたのは担い手〔Claude Code〕であり、オーナー本人の判断ではない）。理由: 利用者に見える変更は、`@mnemora/postgres` に任意の設定を足した後方互換の機能追加（下の `### Added`）だけで、破壊的変更・既定の変更・migration は無い ⟹ semver の minor。⚠ この節の前の版の前書きは「破壊的変更が無ければ `2.0.1` になりうる」と書いていたが、機能の追加は patch ではないので採らなかった。起点は `v2.0.0` の tag が指す commit（`c65b1aed`。tag の sha の正本は GitHub Release `v2.0.0`）であり、`1fc177f5`（PR #2128）までに `main` へ入った PR を数えた。⚠ 日付は Release を作る予定の日である。別の日に出すなら、その日に直すこと。⛔ ここに件数を書かないこと（[ADR 0234](./docs/decisions/0234-bake-no-numbers-into-tools-and-artifacts.md)）。
