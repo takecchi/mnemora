@@ -106,7 +106,10 @@ export interface MemoryEvent {
   seq?: number;
   /** 誰が行ったか（{@link EventActor}）。 */
   actor: EventActor;
-  /** 記録した時点の Memory の `digest` の写し（本文は写さない）。purge の後も、何が消えたかを digest で読める。 */
+  /**
+   * 記録した時点の Memory の `digest` の写し（本文は写さない）。その Memory を purge すると、`purgeMemory` がこの写しを `null` にする
+   * （行は残る。ADR 0712）。purge の後に読めるのは「いつ何が起きたか」までで、何が消えたかは digest では読めない。
+   */
   digestSnapshot?: string | null;
   /** 削除・置換の直前の大きさ（バイト）。⚠ runtime も同梱の store もこの欄に値を書かない（`null`）。 */
   sizeBeforeBytes?: number | null;

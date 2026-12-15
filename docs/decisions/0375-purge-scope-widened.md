@@ -648,3 +648,11 @@ Issue #207/#933 PR2（決定10、マネージャー経由でオーナー側の�
 - 上の追記「claim key の検出が積む監査イベントの `meta.note` に、claimKey の写しが残る」で、オーナーの判断に回した点は、**残すと約束し直す**に決まった。監査ログの行は書き換えない。`MemoryStore.purgeMemory` の doc の、残るものの一覧に足した。
 - 決定4で対象外とした `recalls.query` は、purge の約束に含めないことが、オーナーの判断として確定した。
 - 上の追記「purge と同時に走る recall は、この約束の範囲外のままである」は、**約束の外のまま**に決まった。窓があることを `Runtime.purge`・`MemoryStore.purgeMemory` の doc と `docs/memory-model.md` §9 に書いた。
+
+---
+
+## 追記（2026-12-16）: 決定4「(b) 残る」表の `memory_events.digest_snapshot` の行は、ADR 0712 で上書きした
+
+担い手（Claude Code）が書いた。オーナー本人ではない（[ADR 0220](./0220-issue-comment-author-does-not-distinguish-owner-from-agent.md)）。上の本文とこれまでの追記は書き換えていない。
+
+決定4は `memory_events.digest_snapshot` を「意図的に残す」としていた。**[ADR 0712](./0712-purge-erases-audit-digest-snapshot.md) が、purge でその記憶の `digest_snapshot` を `NULL` にすると決めた**（依頼者の決定）。監査ログの**行**は残す——決定4が守ろうとした「消えたことが見える」は、行（`kind`・`at`・`actor`・`meta`）で保つ。失われるのは「何を消したか」を digest で読む用途である。上の追記の claimKey の `meta.note` は、残す約束のまま変えていない。

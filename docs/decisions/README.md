@@ -706,5 +706,6 @@ alteroid (github.com/takecchi/alteroid) を根拠として引く箇所は、確�
 | [0709](./0709-search-many-concurrency.md) | `PostgresVectorStore` の `searchMany` を、任意の設定でアンカーごとの接続に分けて並べる（`searchManyConcurrency`） | 採用 (2026-12) |
 | [0710](./0710-pin-pgvector-image-in-ci.md) | CI と docker-compose の pgvector イメージを、版を固定したタグ（`0.8.7-pg17`）で引く | 採用 (2026-12) |
 | [0711](./0711-ci-green-check-reads-ruleset.md) | `ci-green-check.mjs` は、下限（required status checks）を ruleset からも引く | 採用 (2026-12) |
+| [0712](./0712-purge-erases-audit-digest-snapshot.md) | `purge()` は、その記憶の監査ログの要旨の写し（`memory_events.digest_snapshot`）も消す——行は残す | 採用 (2026-12) |
 
 <!-- ADR-INDEX:GENERATED:END -->

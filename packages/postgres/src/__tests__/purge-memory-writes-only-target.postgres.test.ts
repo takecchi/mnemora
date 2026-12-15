@@ -96,7 +96,7 @@ describe("PostgresMemoryStore.purgeMemory は対象の1件だけを書き換え�
     expect(after?.purgedAt ?? null).toBeNull();
   });
 
-  it("purged イベントは渡した actor・meta・要旨（上書き前）をそのまま持つ", async () => {
+  it("purged イベントは渡した actor・meta をそのまま持ち、渡された要旨（上書き前）は書かない（ADR 0712）", async () => {
     const { db } = await getTestClient();
     const store = new PostgresMemoryStore(db);
     const target = await store.createMemory(
@@ -129,7 +129,7 @@ describe("PostgresMemoryStore.purgeMemory は対象の1件だけを書き換え�
     expect(events.rows).toEqual([
       {
         actor: { type: "human", id: "alice" },
-        digest_snapshot: "上書き前の要旨",
+        digest_snapshot: null,
         meta: { reason: "法的要求" },
       },
     ]);
