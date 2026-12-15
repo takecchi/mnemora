@@ -1372,6 +1372,8 @@ purged_at timestamptz NULL   -- 非NULLなら content/digest はトゥームス�
 
 直前の追記の残りの2つも決まった——**`failed` の `outbox` 行を消す口と、`recalls`・`outbox` を消すときの監査行は、どちらも作らない**（今のまま。c9335e43 問6。ADR 0404「オーナーに聞く事柄」の2と4）。
 
+**⚠ 2026-12-16 追記（[ADR 0712](./decisions/0712-purge-erases-audit-digest-snapshot.md)。依頼者の決定）: 上の表の `memory_events` 行の「`digest_snapshot` 自体は監査ログの目的上、意図的に残す」は、もう今の振る舞いではない。** `purge()` は、その記憶の `memory_events` の行の `digest_snapshot` をすべて `NULL` にする（`purged` イベント自身も `NULL` で積む）。**行（`kind`・`at`・`seq`・`actor`・`meta`）は残す**——「いつ何が起きたか」は見えたままで、「何が」を digest で読む写しだけが消える。他の記憶の行には触れない。**この約束より前の版で purge した記憶の写しは、遡って消さない**（migration も `scrubPurged` の後始末も足していない）。上の表と追記は当時の記録として書き換えていない。
+
 ---
 
 ## 10. DB schema 案
