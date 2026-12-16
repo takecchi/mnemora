@@ -79,6 +79,47 @@ async function recordOrCheckEmbeddingSpace(
 }
 
 /**
+ * 埋め込みのテーブルで、STORAGE を MAIN にする列（ADR 0713）。
+ *
+ * `embedding` の既定（pgvector の vector 型は EXTERNAL）では、1,536 次元（約 6KB）の値は TOAST に外出しされ、全件比較の
+ * 1行ごとに TOAST の索引と塊を読みに行く。MAIN は「圧縮してでも行の中に置き、収まらないときだけ外へ出す」なので、
+ * 2,000 次元（約 8KB。1ページに収まらない）でもエラーにはならず、その行の値だけが外へ出る。
+ *
+ * `tenant_id`・`model` も MAIN にするのは、行が大きすぎるとき PostgreSQL が EXTENDED・EXTERNAL の列（MAIN でない列）から先に外へ出すため。
+ * `embedding` だけを MAIN にすると、行の中に収めるために 30 文字前後の `tenant_id` が TOAST へ追い出され、
+ * テナントでの絞り込みの1行ごとに TOAST を読む形が残る（手元で実測。ADR 0713「実測」）。
+ * PLAIN（外へ出さない）にしないのは、3列とも PLAIN にすると 2,000 次元で長い `tenant_id` の行が入らなくなり
+ * （1ページに収まらず、逃がす先が無い）、`embedding` だけを PLAIN にすると上と同じ理由で `tenant_id` が追い出されるため。
+ */
+export const EMBEDDING_MAIN_STORAGE_COLUMNS = ["tenant_id", "embedding", "model"] as const;
+
+/**
+ * 埋め込みのテーブルの {@link EMBEDDING_MAIN_STORAGE_COLUMNS} を MAIN にする。既に MAIN の列には何もしない。
+ *
+ * `ALTER TABLE ... SET STORAGE` はメタデータだけを書き換える（既存の行は書き直さない）が、`AccessExclusiveLock` を取る
+ * （読みも止める。手元で `pg_locks` を見て確かめた）。`registerEmbeddingSpace` はプロセスの起動のたびに呼ばれるので、
+ * 先に `pg_attribute` を読み、MAIN でない列があるときだけ打つ（2回目以降は表ロックを取らない）。
+ */
+async function ensureEmbeddingColumnsMainStorage(
+  client: Pick<PoolClient, "query">,
+  schema: string | undefined,
+  table: string,
+): Promise<void> {
+  const { rows } = await client.query<{ attname: string }>(
+    `SELECT attname FROM pg_attribute
+      WHERE attrelid = $1::regclass AND attname = ANY($2::text[]) AND attstorage <> 'm'
+      ORDER BY attnum`,
+    [qualifiedLiteral(schema, table), [...EMBEDDING_MAIN_STORAGE_COLUMNS]],
+  );
+  if (rows.length === 0) {
+    return;
+  }
+  // 列名は上の固定の一覧から読み戻したものだけなので、そのまま埋め込んでよい。
+  const clauses = rows.map((row) => `ALTER COLUMN ${row.attname} SET STORAGE MAIN`).join(", ");
+  await client.query(`ALTER TABLE ${qualify(schema, table)} ${clauses}`);
+}
+
+/**
  * `registerEmbeddingSpace` がプロセス間排他に使う advisory lock のキー（ADR 0018）。
  *
  * `MIGRATION_LOCK_KEY` と意図して別の値にしてある。同じキーだと、マイグレーション中の別プロセスが
@@ -305,6 +346,9 @@ export async function registerEmbeddingSpace(
 
     // このテーブルを別の空間の組が既に使っていないかを見張る。索引の作成より前に置く（衝突なら既存のテーブルに何も足さずに拒む）。
     await recordOrCheckEmbeddingSpace(lockClient, schema, table, space);
+
+    // 埋め込みを行の中に置く（ADR 0713）。衝突の検査より後に置く（別の空間のテーブルの定義を変えないため）。
+    await ensureEmbeddingColumnsMainStorage(lockClient, schema, table);
 
     await lockClient.query(`
       CREATE INDEX IF NOT EXISTS ${index}
