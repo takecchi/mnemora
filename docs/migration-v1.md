@@ -3480,7 +3480,13 @@ on に変わる（[ADR 0337](./decisions/0337-recall-association-default-on.md)�
 
 ## 🟡 v2.1.0 → 次の版で、挙動が変わるが手順は要らないもの —— **未リリース**
 
-まだ項目は無い。
+### 埋め込みのテーブルの3列が STORAGE MAIN になる（`@mnemora/postgres`）
+
+[ADR 0713](./decisions/0713-embedding-columns-storage-main.md)。中身は [CHANGELOG.md](../CHANGELOG.md) の `[2.2.0]` 節 `### Changed` の同じ項目を見ること。返す結果は変わらない。
+
+**DB マイグレーション**: `0036_embedding_storage_main.sql`。`current_schema()`（`--schema` のときはそのスキーマ）の埋め込みのテーブルごとに、`tenant_id`・`embedding`・`model` を `SET STORAGE MAIN` にする。列の定義だけを書き換え、行は書き直さないので一瞬で終わる。ただし、テーブルごとに `AccessExclusiveLock` を取り、migration のコミットまで握る。そのテーブルを読み書きしている長いトランザクションがあれば、それが終わるまで待ち、その間は後ろに並んだ読みも止まる。
+
+**手順は要らない**が、速くなるのは書き直した行だけである。既存の行を行の中へ移すには、ADR 0713「本番の手順」のとおり、値を作り直して 1,000 行ずつ書き直し（`UPDATE ... SET embedding = embedding::real[]::vector`。⚠ `SET embedding = embedding` では移らない）、最後に `VACUUM (ANALYZE)` を打つ。書き直しの間は行ロックだけで、読みは止まらない（手元の 64,000 行で 98 秒）。
 
 ## この文書が確かめていないこと
 
